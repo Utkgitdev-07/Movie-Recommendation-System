@@ -1,0 +1,923 @@
+================================================================================
+MOVIE RECOMMENDATION SYSTEM - COMPLETE CODE EXPLANATION
+================================================================================
+
+This document provides a comprehensive explanation of every code file, functions,
+and the overall system flow with flowcharts.
+
+================================================================================
+TABLE OF CONTENTS
+================================================================================
+
+1. System Overview & Architecture
+2. File-by-File Code Explanation
+   - app.py
+   - data_loader.py
+   - models.py
+   - evaluator.py
+   - visualizer.py
+3. Data Flow & System Flowchart
+4. Model Training Flow
+5. Recommendation Flow
+6. API Endpoints Flow
+
+================================================================================
+1. SYSTEM OVERVIEW & ARCHITECTURE
+================================================================================
+
+The Movie Recommendation System is a Flask-based web application that:
+- Loads TMDB movie dataset
+- Creates user-movie interactions from dataset features
+- Trains 4 different ML models (GNN, SVD, SVD++, NMF)
+- Evaluates and compares models
+- Provides movie recommendations using the best model
+
+ARCHITECTURE:
+┌─────────────────┐
+│   Flask App     │
+│   (app.py)      │
+└────────┬────────┘
+         │
+    ┌────┴────┐
+    │         │
+┌───▼───┐ ┌──▼──────┐
+│ Data  │ │ Models  │
+│Loader │ │ (4 ML)  │
+└───┬───┘ └──┬──────┘
+    │        │
+┌───▼────────▼───┐
+│  Evaluator     │
+│  Visualizer    │
+└────────────────┘
+
+================================================================================
+2. FILE-BY-FILE CODE EXPLANATION
+================================================================================
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FILE: app.py
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+PURPOSE: Main Flask application - handles web routes, model loading/training,
+         and API endpoints.
+
+GLOBAL VARIABLES:
+- data_loader: DataLoader instance for dataset operations
+- models: Dictionary storing all 4 trained models
+- evaluator: ModelEvaluator instance for model comparison
+- best_model_name: Name of the best performing model
+- best_model: The best model instance
+- visualizer: ModelVisualizer instance for creating graphs
+
+FUNCTIONS:
+
+1. load_or_train_models()
+   PURPOSE: Load pre-trained models or train new ones
+   FLOW:
+   - Initialize DataLoader and load TMDB dataset
+   - Check if model files exist in saved_models/
+   - If exists: Load all models individually (SVD, SVD++, NMF, GNN)
+   - GNN uses special torch.load() for PyTorch compatibility
+   - If missing: Call train_models() to train all models
+   - Initialize ModelVisualizer
+
+2. train_models()
+   PURPOSE: Train all 4 recommendation models
+   FLOW:
+   - Split data into train/test (80/20)
+   - Train SVD model:
+     * Uses TruncatedSVD from sklearn
+     * Fits on user-item matrix
+     * Evaluates on test data
+   - Train SVD++ model:
+     * Custom implementation with implicit feedback
+     * Uses SGD with bias terms
+     * Evaluates on test data
+   - Train NMF model:
+     * Uses NMF from sklearn
+     * Fits on user-item matrix
+     * Evaluates on test data
+   - Train GNN model:
+     * Uses PyTorch and torch-geometric
+     * Builds graph from ratings
+     * Trains with Adam optimizer
+     * Evaluates on test data
+   - Select best model (lowest RMSE)
+   - Save all models separately:
+     * SVD.pkl, SVD++.pkl, NMF.pkl, GNN.pkl
+     * evaluator.pkl, best_model.pkl, best_model_info.txt
+
+3. @app.route('/')
+   PURPOSE: Home page route
+   RETURNS: Renders index.html template
+
+4. @app.route('/analysis')
+   PURPOSE: Model analysis page
+   FLOW:
+   - Check if evaluator and visualizer are loaded
+   - Check if evaluation results exist
+   - Create all visualization plots
+   - Get comparison summary table
+   - Render analysis.html with plots and table
+
+5. @app.route('/recommendations')
+   PURPOSE: Recommendations page
+   RETURNS: Renders recommendations.html template
+
+6. @app.route('/api/search_movie', methods=['POST'])
+   PURPOSE: Search movies by name (autocomplete)
+   INPUT: JSON with 'query' field
+   FLOW:
+   - Get search query from request
+   - Limit search to first 5000 movies (optimization)
+   - Filter movies containing query in title
+   - Extract genres directly from row (fast)
+   - Return top 10 matching movies
+   OUTPUT: JSON with list of movies (movieId, title, genres)
+
+7. @app.route('/api/recommend', methods=['POST'])
+   PURPOSE: Get movie recommendations
+   INPUT: JSON with 'movie_id' field
+   FLOW:
+   - Get movie information
+   - Check if movie has ratings:
+     * If NO ratings:
+       - Extract movie genres
+       - Search top 1000 popular movies
+       - Find movies with common genres
+       - Score by genre overlap × average rating
+       - Return top 10 genre-based recommendations
+     * If HAS ratings:
+       - Find users who rated movie highly (≥4.0)
+       - Find movies those users also liked
+       - Score by average rating × user count
+       - If not enough, use best model for additional recommendations
+   - Pre-compute movie rating averages (optimization)
+   - Get movie info for top recommendations
+   OUTPUT: JSON with recommendations list
+
+8. @app.route('/api/user_ratings/<user_id>')
+   PURPOSE: Get user's rating history
+   RETURNS: JSON with user's recent ratings
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FILE: data_loader.py
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+PURPOSE: Handles dataset loading, preprocessing, and user-movie interaction
+         creation from TMDB dataset.
+
+CLASS: DataLoader
+
+ATTRIBUTES:
+- data_path: Path to data directory
+- ratings_df: DataFrame with user-movie ratings
+- movies_df: DataFrame with movie metadata
+- user_item_matrix: Sparse matrix of user-item ratings
+- user_to_idx: Mapping from user ID to index
+- movie_to_idx: Mapping from movie ID to index
+- idx_to_user: Reverse mapping
+- idx_to_movie: Reverse mapping
+
+METHODS:
+
+1. __init__(data_path='data')
+   PURPOSE: Initialize DataLoader
+   - Sets data path
+   - Initializes attributes to None
+
+2. load_data(tmdb_file='TMDB_movie_dataset_v11.csv')
+   PURPOSE: Load TMDB dataset and create interactions
+   FLOW:
+   - Load CSV file from data directory
+   - Call _create_ratings_from_features() to create user-movie interactions
+   - Call _preprocess() to filter and prepare data
+
+3. _create_ratings_from_features()
+   PURPOSE: Create user-movie ratings from dataset features
+   FLOW:
+   - Clean data (remove NaN, filter by vote_count > 0)
+   - METHOD 1: Genre-based users
+     * Extract all unique genres from dataset
+     * Create one user per genre
+     * For each movie, create rating for each genre user
+     * Rating based on vote_average with variation
+   - METHOD 2: Popularity-based users
+     * Create 5 users with different preference levels
+     * Each user rates top 200 popular movies
+     * Rating adjusted by preference factor
+   - METHOD 3: Time-period users
+     * Create 5 users for different time periods
+     * Each user rates movies from their era
+   - Combine all ratings into ratings_df
+   - Set movieId column to match id column
+
+4. _preprocess()
+   PURPOSE: Filter and prepare data for training
+   FLOW:
+   - Filter users with minimum 5 ratings
+   - Filter movies with minimum 5 ratings
+   - Create user and movie index mappings
+   - Create sparse user-item matrix using scipy.sparse.csr_matrix
+
+5. get_train_test_split(test_size=0.2, random_state=42)
+   PURPOSE: Split data into train and test sets
+   RETURNS: train_df, test_df
+
+6. get_movie_info(movie_id)
+   PURPOSE: Get movie information by ID
+   FLOW:
+   - Search movies_df for movie ID
+   - Parse genres (handles JSON format)
+   - Extract title, genres, vote_average, etc.
+   RETURNS: Dictionary with movie information
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FILE: models.py
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+PURPOSE: Implements 4 recommendation models: SVD, SVD++, NMF, and GNN.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+CLASS: SVDModel
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+PURPOSE: Singular Value Decomposition for matrix factorization
+
+ATTRIBUTES:
+- n_components: Number of latent factors
+- model: TruncatedSVD instance
+- user_factors: User embeddings (n_users × n_components)
+- item_factors: Item embeddings (n_items × n_components)
+- user_mean: Mean rating per user (for centering)
+
+METHODS:
+
+1. fit(user_item_matrix)
+   FLOW:
+   - Convert sparse matrix to dense
+   - Center by user mean (subtract mean rating per user)
+   - Apply TruncatedSVD decomposition
+   - Store user_factors and item_factors
+
+2. predict(user_idx, item_idx)
+   FLOW:
+   - Compute dot product: user_factors[user_idx] · item_factors[item_idx]
+   - Add user mean back
+   RETURNS: Predicted rating
+
+3. recommend(user_idx, n_recommendations, exclude_items)
+   FLOW:
+   - Compute scores for all items
+   - Exclude already rated items
+   - Return top N items by score
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+CLASS: SVDPlusPlusModel
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+PURPOSE: Enhanced SVD with implicit feedback (custom implementation)
+
+ATTRIBUTES:
+- n_factors: Number of latent factors
+- n_epochs: Training epochs
+- lr: Learning rate
+- reg: Regularization parameter
+- user_factors: User embeddings
+- item_factors: Item embeddings
+- user_bias: User bias terms
+- item_bias: Item bias terms
+- global_bias: Global average rating
+- user_items: Dictionary mapping user to set of rated items
+
+METHODS:
+
+1. fit(ratings_df)
+   FLOW:
+   - Create user and item mappings
+   - Initialize factors and biases randomly
+   - Build user_items dictionary (implicit feedback)
+   - For each epoch:
+     * For each rating:
+       - Calculate implicit feedback term (sum of item factors for user's rated items)
+       - Normalize by sqrt(number of rated items)
+       - Predict rating: global_bias + user_bias + item_bias + (user_factor + implicit) · item_factor
+       - Calculate error
+       - Update biases and factors using SGD
+   - Print RMSE every 5 epochs
+
+2. predict(user_id, item_id)
+   FLOW:
+   - Calculate implicit feedback for user
+   - Compute prediction with bias terms
+   - Clip to [1.0, 5.0] range
+   RETURNS: Predicted rating
+
+3. recommend(user_id, n_recommendations, exclude_items)
+   FLOW:
+   - Calculate implicit feedback
+   - Score all items
+   - Exclude already rated items
+   - Return top N
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+CLASS: NMFModel
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+PURPOSE: Non-negative Matrix Factorization
+
+ATTRIBUTES:
+- n_components: Number of components
+- model: NMF instance
+- user_factors: User embeddings (non-negative)
+- item_factors: Item embeddings (non-negative)
+
+METHODS:
+
+1. fit(user_item_matrix)
+   FLOW:
+   - Convert to dense matrix
+   - Replace zeros with 0.1 (NMF requires positive values)
+   - Apply NMF decomposition
+   - Store factors
+
+2. predict(user_idx, item_idx)
+   FLOW:
+   - Compute dot product of factors
+   RETURNS: Predicted rating (non-negative)
+
+3. recommend(user_idx, n_recommendations, exclude_items)
+   FLOW:
+   - Score all items
+   - Exclude rated items
+   - Return top N
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+CLASS: GNNModel (PyTorch nn.Module)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+PURPOSE: Graph Neural Network for recommendation
+
+ARCHITECTURE:
+- user_embedding: Embedding layer for users
+- movie_embedding: Embedding layer for movies
+- conv1: First GCN layer (embedding_dim → hidden_dim)
+- conv2: Second GCN layer (hidden_dim → hidden_dim)
+- fc: Final linear layer (hidden_dim*2 → 1)
+
+METHODS:
+
+1. forward(user_idx, movie_idx, edge_index, edge_weight)
+   FLOW:
+   - Get user and movie embeddings
+   - Concatenate embeddings
+   - Apply GCN layers with ReLU activation
+   - Extract user and movie representations
+   - Concatenate representations
+   - Apply final linear layer
+   - Scale output to [1, 5] range using sigmoid
+   RETURNS: Predicted rating
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+CLASS: GNNRecommender
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+PURPOSE: Wrapper for GNN model training and recommendation
+
+ATTRIBUTES:
+- model: GNNModel instance
+- device: CPU or CUDA device
+- user_to_idx: User ID to index mapping
+- movie_to_idx: Movie ID to index mapping
+- edge_index: Graph edge indices
+- edge_weight: Graph edge weights
+
+METHODS:
+
+1. _build_graph(ratings_df)
+   FLOW:
+   - Create user and movie mappings
+   - Create edges: user-movie pairs (bidirectional)
+   - Create edge weights from normalized ratings
+   RETURNS: edge_index, edge_weight tensors
+
+2. fit(ratings_df, epochs, lr)
+   FLOW:
+   - Build graph
+   - Move to device (CPU/GPU)
+   - Initialize Adam optimizer
+   - For each epoch:
+     * Forward pass: predict ratings
+     * Calculate MSE loss
+     * Backward pass: update parameters
+     * Print loss every 10 epochs
+   - Store edge_index and edge_weight for predictions
+
+3. predict(user_id, movie_id)
+   FLOW:
+   - Set model to eval mode
+   - Get user and movie indices
+   - Forward pass (no gradient)
+   RETURNS: Predicted rating
+
+4. recommend(user_id, n_recommendations, exclude_items)
+   FLOW:
+   - Score all movies for user
+   - Exclude already rated
+   - Return top N
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FILE: evaluator.py
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+PURPOSE: Evaluates models and compares their performance
+
+CLASS: ModelEvaluator
+
+ATTRIBUTES:
+- results: Dictionary storing evaluation results for each model
+
+METHODS:
+
+1. evaluate_model(model, model_name, test_data, data_loader)
+   PURPOSE: Evaluate a model on test data
+   FLOW:
+   - For each test sample:
+     * Get user_id and movie_id
+     * Call model.predict() (handles different model types)
+     * Store prediction and actual rating
+   - Calculate metrics:
+     * RMSE: sqrt(mean((actual - predicted)²))
+     * MAE: mean(|actual - predicted|)
+     * Correlation: Pearson correlation coefficient
+     * Coverage: Percentage of valid predictions
+   - Store results in self.results[model_name]
+   RETURNS: Results dictionary
+
+2. get_comparison_summary()
+   PURPOSE: Get summary table of all models
+   RETURNS: DataFrame with metrics for all models
+
+3. get_best_model()
+   PURPOSE: Get best model based on RMSE
+   RETURNS: (model_name, results_dict)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FILE: visualizer.py
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+PURPOSE: Creates interactive visualizations for model comparison
+
+CLASS: ModelVisualizer
+
+ATTRIBUTES:
+- output_dir: Directory to save plot files
+
+METHODS:
+
+1. plot_metrics_comparison(evaluator)
+   PURPOSE: Create 4 separate bar charts for RMSE, MAE, Correlation, Coverage
+   - Creates 2x2 subplot grid
+   - Each subplot shows one metric for all models
+   - Saves as HTML file
+   RETURNS: Filename
+
+2. plot_prediction_distribution(evaluator)
+   PURPOSE: Scatter plots of predicted vs actual ratings
+   - Creates 2x2 subplot (one per model)
+   - Plots actual vs predicted with diagonal line
+   - Handles empty predictions gracefully
+   RETURNS: Filename
+
+3. plot_error_distribution(evaluator)
+   PURPOSE: Histogram of prediction errors
+   - Calculates errors (actual - predicted)
+   - Creates overlay histogram for all models
+   RETURNS: Filename
+
+4. plot_coverage_comparison(evaluator)
+   PURPOSE: Bar chart of coverage percentages
+   RETURNS: Filename
+
+5. plot_radar_chart(evaluator)
+   PURPOSE: Radar chart comparing all metrics
+   - Normalizes metrics to [0, 1] scale
+   - Creates polar plot
+   RETURNS: Filename
+
+6. plot_model_comparison_points(evaluator)
+   PURPOSE: Scatter plot with two points per model
+   - Point 1: (RMSE, MAE) - accuracy metrics
+   - Point 2: (Correlation, Coverage) - reliability metrics
+   RETURNS: Filename
+
+7. create_all_plots(evaluator)
+   PURPOSE: Create all visualizations
+   RETURNS: Dictionary mapping plot names to filenames
+
+================================================================================
+3. DATA FLOW & SYSTEM FLOWCHART
+================================================================================
+
+SYSTEM STARTUP FLOW:
+┌─────────────────┐
+│  python app.py  │
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────────┐
+│ load_or_train_models│
+└────────┬────────────┘
+         │
+         ▼
+┌─────────────────────┐      ┌──────────────┐
+│ DataLoader.load_data│─────▶│ Load CSV     │
+└────────┬────────────┘      └──────┬───────┘
+         │                          │
+         ▼                          ▼
+┌─────────────────────┐      ┌──────────────┐
+│ Create Ratings from │      │ Parse Genres │
+│ Features            │      │ Extract Data │
+└────────┬────────────┘      └──────┬───────┘
+         │                          │
+         ▼                          │
+┌─────────────────────┐             │
+│ Preprocess Data     │◀────────────┘
+│ - Filter users      │
+│ - Filter movies     │
+│ - Create mappings   │
+│ - Build matrix      │
+└────────┬────────────┘
+         │
+         ▼
+┌─────────────────────┐
+│ Check Saved Models  │
+└────────┬────────────┘
+         │
+    ┌────┴────┐
+    │         │
+    ▼         ▼
+┌───────┐ ┌──────────┐
+│Exist? │ │ Missing?│
+└───┬───┘ └────┬─────┘
+    │          │
+    ▼          ▼
+┌───────┐ ┌──────────┐
+│ Load  │ │  Train   │
+│Models │ │  Models  │
+└───┬───┘ └────┬─────┘
+    │          │
+    └─────┬────┘
+          │
+          ▼
+┌─────────────────────┐
+│ Start Flask Server  │
+└─────────────────────┘
+
+================================================================================
+4. MODEL TRAINING FLOW
+================================================================================
+
+TRAINING PROCESS:
+┌──────────────────┐
+│ train_models()   │
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│ Split Data       │
+│ Train: 80%       │
+│ Test: 20%        │
+└────────┬─────────┘
+         │
+    ┌────┴────┐
+    │         │
+    ▼         ▼
+┌───────┐ ┌───────┐
+│ Train │ │ Test  │
+│ Data  │ │ Data  │
+└───┬───┘ └───┬───┘
+    │         │
+    │         │
+    ▼         ▼
+┌─────────────────────────────┐
+│ Train 4 Models:             │
+│                             │
+│ 1. SVD                      │
+│    - Fit on user-item matrix│
+│    - Extract factors        │
+│                             │
+│ 2. SVD++                    │
+│    - Initialize factors      │
+│    - SGD training           │
+│    - Update with implicit   │
+│                             │
+│ 3. NMF                      │
+│    - Fit on matrix          │
+│    - Non-negative factors   │
+│                             │
+│ 4. GNN                      │
+│    - Build graph            │
+│    - Train with PyTorch     │
+│    - Backpropagation        │
+└────────┬────────────────────┘
+         │
+         ▼
+┌──────────────────┐
+│ Evaluate Models  │
+│ - RMSE           │
+│ - MAE            │
+│ - Correlation    │
+│ - Coverage       │
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│ Select Best      │
+│ (Lowest RMSE)    │
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│ Save All Models  │
+│ - Individual     │
+│ - Best model     │
+│ - Evaluator      │
+└──────────────────┘
+
+================================================================================
+5. RECOMMENDATION FLOW
+================================================================================
+
+RECOMMENDATION PROCESS:
+┌──────────────────┐
+│ User Searches    │
+│ Movie            │
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│ /api/search_movie│
+│ - Search in      │
+│   first 5000     │
+│ - Return matches │
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│ User Selects     │
+│ Movie            │
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│ /api/recommend   │
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│ Movie has        │
+│ ratings?         │
+└────┬─────────┬───┘
+     │         │
+    YES       NO
+     │         │
+     ▼         ▼
+┌─────────┐ ┌──────────────────┐
+│ Find    │ │ Genre-based      │
+│ users   │ │ Recommendations:  │
+│ who     │ │ - Extract genres  │
+│ liked   │ │ - Search top 1000│
+│ movie   │ │ - Match genres    │
+│         │ │ - Score & rank    │
+└────┬────┘ └────────┬───────────┘
+     │               │
+     ▼               │
+┌─────────┐          │
+│ Find    │          │
+│ movies  │          │
+│ those   │          │
+│ users   │          │
+│ liked   │          │
+└────┬────┘          │
+     │               │
+     └───────┬───────┘
+             │
+             ▼
+┌──────────────────┐
+│ Score Movies     │
+│ - Avg rating     │
+│ - User count     │
+│ - Genre match    │
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│ Get Top 10       │
+│ Recommendations  │
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│ Return Results   │
+│ to Frontend      │
+└──────────────────┘
+
+================================================================================
+6. API ENDPOINTS FLOW
+================================================================================
+
+API REQUEST FLOW:
+┌──────────────────┐
+│ Browser Request  │
+└────────┬─────────┘
+         │
+    ┌────┴────┐
+    │         │
+    ▼         ▼
+┌───────┐ ┌──────────┐
+│ GET   │ │ POST     │
+│ Routes│ │ Routes   │
+└───┬───┘ └────┬─────┘
+    │          │
+    │          │
+    ▼          ▼
+┌─────────────────────────────┐
+│ Route Handlers:             │
+│                             │
+│ GET /                       │
+│   → index.html              │
+│                             │
+│ GET /analysis               │
+│   → Create plots            │
+│   → analysis.html           │
+│                             │
+│ GET /recommendations        │
+│   → recommendations.html    │
+│                             │
+│ POST /api/search_movie      │
+│   → Search dataset          │
+│   → Return JSON             │
+│                             │
+│ POST /api/recommend         │
+│   → Get recommendations     │
+│   → Return JSON             │
+│                             │
+│ GET /api/user_ratings/<id>  │
+│   → Get user history        │
+│   → Return JSON             │
+└─────────────────────────────┘
+
+================================================================================
+7. KEY ALGORITHMS EXPLAINED
+================================================================================
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SVD (Singular Value Decomposition)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+MATHEMATICAL FORMULA:
+R ≈ U × Σ × V^T
+
+Where:
+- R: User-Item Rating Matrix (n_users × n_movies)
+- U: User Factors (n_users × k)
+- Σ: Singular Values (k × k)
+- V: Item Factors (k × n_movies)
+- k: Number of latent factors
+
+PREDICTION:
+rating(u, i) = mean_u + U[u] · V[i]
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SVD++ (Enhanced SVD with Implicit Feedback)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+MATHEMATICAL FORMULA:
+rating(u, i) = μ + b_u + b_i + (p_u + |N(u)|^(-1/2) × Σ(y_j)) · q_i
+
+Where:
+- μ: Global average rating
+- b_u: User bias
+- b_i: Item bias
+- p_u: User factors
+- q_i: Item factors
+- N(u): Set of items rated by user u
+- y_j: Implicit feedback factors
+
+TRAINING (SGD):
+For each rating (u, i, r):
+  error = r - predicted
+  b_u ← b_u + lr × (error - reg × b_u)
+  b_i ← b_i + lr × (error - reg × b_i)
+  p_u ← p_u + lr × (error × q_i - reg × p_u)
+  q_i ← q_i + lr × (error × (p_u + implicit) - reg × q_i)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+NMF (Non-negative Matrix Factorization)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+MATHEMATICAL FORMULA:
+R ≈ W × H
+
+Where:
+- R: User-Item Matrix (non-negative)
+- W: User Factors (n_users × k, non-negative)
+- H: Item Factors (k × n_movies, non-negative)
+
+CONSTRAINT: All values must be ≥ 0
+
+PREDICTION:
+rating(u, i) = W[u] · H[:, i]
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+GNN (Graph Neural Network)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+GRAPH STRUCTURE:
+- Nodes: Users + Movies
+- Edges: User-Movie interactions (ratings)
+- Edge Weights: Normalized ratings
+
+FORWARD PASS:
+1. Embed users and movies
+2. Concatenate embeddings
+3. Apply GCN layers:
+   h^(l+1) = σ(D^(-1/2) A D^(-1/2) h^(l) W^(l))
+4. Extract user and movie representations
+5. Concatenate and predict
+
+LOSS FUNCTION:
+L = MSE(predictions, actual_ratings)
+
+OPTIMIZATION:
+Adam optimizer with learning rate decay
+
+================================================================================
+8. OPTIMIZATION TECHNIQUES USED
+================================================================================
+
+1. SPARSE MATRICES:
+   - Uses scipy.sparse.csr_matrix for user-item matrix
+   - Saves memory for large datasets
+
+2. PRE-COMPUTATION:
+   - Movie rating averages computed once
+   - Stored in dictionary for fast lookup
+
+3. SEARCH LIMITS:
+   - Movie search limited to first 5000 movies
+   - Genre recommendations limited to top 1000 popular movies
+
+4. BATCH PROCESSING:
+   - Processes multiple recommendations together
+   - Reduces function call overhead
+
+5. CACHING:
+   - Models saved and loaded from disk
+   - Avoids retraining on every run
+
+6. THREADING:
+   - Flask runs in threaded mode
+   - Handles multiple requests concurrently
+
+================================================================================
+9. ERROR HANDLING
+================================================================================
+
+1. MODEL LOADING ERRORS:
+   - Catches PyTorch compatibility issues
+   - Automatically retrains if loading fails
+
+2. EMPTY PREDICTIONS:
+   - Checks for empty arrays before min/max
+   - Handles missing data gracefully
+
+3. TIMEOUT HANDLING:
+   - 30-second timeout for recommendations
+   - Shows clear error message
+
+4. MISSING DATA:
+   - Handles movies without ratings
+   - Falls back to genre-based recommendations
+
+================================================================================
+10. FUTURE IMPROVEMENTS
+================================================================================
+
+POTENTIAL ENHANCEMENTS:
+1. Add user authentication
+2. Real-time collaborative filtering
+3. Deep learning models (Neural Collaborative Filtering)
+4. Content-based filtering
+5. Hybrid recommendation approaches
+6. A/B testing framework
+7. Model versioning
+8. Distributed training for large datasets
+
+================================================================================
+END OF DOCUMENTATION
+================================================================================
+
+For questions or issues, refer to the code comments or README.md file.
+

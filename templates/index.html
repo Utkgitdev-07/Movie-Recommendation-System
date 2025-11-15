@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="text-center">
+    <h1 class="display-4 mb-4">
+        <i class="fas fa-film text-primary"></i> Movie Recommendation System
+    </h1>
+    <p class="lead mb-5">Advanced recommendation system using multiple ML models</p>
+    
+    <div class="row">
+        <div class="col-md-6 mb-4">
+            <div class="card h-100">
+                <div class="card-header">
+                    <i class="fas fa-chart-line"></i> Model Analysis
+                </div>
+                <div class="card-body">
+                    <h5 class="card-title">Compare 4 Different Models</h5>
+                    <p class="card-text">
+                        View detailed analysis and comparison of:
+                        <ul class="text-start">
+                            <li>Graph Neural Network (GNN)</li>
+                            <li>Singular Value Decomposition (SVD)</li>
+                            <li>SVD++ (Enhanced SVD)</li>
+                            <li>Non-negative Matrix Factorization (NMF)</li>
+                        </ul>
+                    </p>
+                    <a href="/analysis" class="btn btn-primary">
+                        <i class="fas fa-arrow-right"></i> View Analysis
+                    </a>
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-md-6 mb-4">
+            <div class="card h-100">
+                <div class="card-header">
+                    <i class="fas fa-star"></i> Get Recommendations
+                </div>
+                <div class="card-body">
+                    <h5 class="card-title">Best Model Recommendations</h5>
+                    <p class="card-text">
+                        Get personalized movie recommendations using the best performing model based on comprehensive evaluation metrics.
+                    </p>
+                    <a href="/recommendations" class="btn btn-success">
+                        <i class="fas fa-arrow-right"></i> Get Recommendations
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <i class="fas fa-info-circle"></i> About This System
+                </div>
+                <div class="card-body text-start">
+                    <h5>Features:</h5>
+                    <ul>
+                        <li><strong>4 Recommendation Models:</strong> GNN, SVD, SVD++, and NMF</li>
+                        <li><strong>Comprehensive Analysis:</strong> Compare models using RMSE, MAE, Correlation, and Coverage metrics</li>
+                        <li><strong>Interactive Visualizations:</strong> View performance graphs and prediction distributions</li>
+                        <li><strong>Best Model Selection:</strong> Automatically selects the best model based on evaluation</li>
+                        <li><strong>Personalized Recommendations:</strong> Get movie recommendations tailored to your preferences</li>
+                    </ul>
+                    <p class="mb-0">
+                        <strong>Dataset:</strong> TMDB Movies Dataset 2024 (1M Movies)
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+

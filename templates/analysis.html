@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h1 class="mb-4">
+    <i class="fas fa-chart-line"></i> Model Analysis & Comparison
+</h1>
+
+<div class="alert alert-info">
+    <i class="fas fa-info-circle"></i> <strong>Best Model:</strong> {{ best_model }} (selected based on lowest RMSE)
+</div>
+
+<div class="card mb-4">
+    <div class="card-header">
+        <i class="fas fa-table"></i> Performance Metrics Comparison
+    </div>
+    <div class="card-body">
+        {{ comparison_table|safe }}
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <i class="fas fa-chart-bar"></i> 4 Accuracy Metrics Comparison (RMSE, MAE, Correlation, Coverage)
+            </div>
+            <div class="card-body">
+                <iframe src="{{ url_for('static', filename='plots/' + plots.metrics_comparison) }}" width="100%" height="850" frameborder="0"></iframe>
+                <p class="mt-2 text-muted">
+                    <small>Four separate graphs showing RMSE, MAE, Correlation, and Coverage metrics for all models.</small>
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <i class="fas fa-bullseye"></i> Model Comparison Points (Two Key Points Per Model)
+            </div>
+            <div class="card-body">
+                <iframe src="{{ url_for('static', filename='plots/' + plots.model_comparison_points) }}" width="100%" height="650" frameborder="0"></iframe>
+                <p class="mt-2 text-muted">
+                    <small>Each model shows two comparison points: (RMSE, MAE) for accuracy and (Correlation, Coverage) for reliability.</small>
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <i class="fas fa-scatter-chart"></i> Prediction vs Actual Ratings
+            </div>
+            <div class="card-body">
+                <iframe src="{{ url_for('static', filename='plots/' + plots.prediction_distribution) }}" width="100%" height="850" frameborder="0"></iframe>
+                <p class="mt-2 text-muted">
+                    <small>This graph shows how well each model predicts ratings. Points closer to the red diagonal line indicate better predictions.</small>
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-6 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <i class="fas fa-chart-area"></i> Error Distribution
+            </div>
+            <div class="card-body">
+                <iframe src="{{ url_for('static', filename='plots/' + plots.error_distribution) }}" width="100%" height="500" frameborder="0"></iframe>
+                <p class="mt-2 text-muted">
+                    <small>Distribution of prediction errors. Models with errors centered around zero perform better.</small>
+                </p>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <i class="fas fa-percentage"></i> Coverage Comparison
+            </div>
+            <div class="card-body">
+                <iframe src="{{ url_for('static', filename='plots/' + plots.coverage_comparison) }}" width="100%" height="500" frameborder="0"></iframe>
+                <p class="mt-2 text-muted">
+                    <small>Percentage of test items that each model can successfully predict.</small>
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <i class="fas fa-spider"></i> Performance Radar Chart
+            </div>
+            <div class="card-body">
+                <iframe src="{{ url_for('static', filename='plots/' + plots.radar_chart) }}" width="100%" height="650" frameborder="0"></iframe>
+                <p class="mt-2 text-muted">
+                    <small>Comprehensive comparison of all models across multiple metrics. Larger areas indicate better overall performance.</small>
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <i class="fas fa-lightbulb"></i> Key Insights
+    </div>
+    <div class="card-body">
+        <h5>Understanding the Metrics:</h5>
+        <ul>
+            <li><strong>RMSE (Root Mean Squared Error):</strong> Lower is better. Measures the average magnitude of prediction errors.</li>
+            <li><strong>MAE (Mean Absolute Error):</strong> Lower is better. Average absolute difference between predicted and actual ratings.</li>
+            <li><strong>Correlation:</strong> Higher is better (closer to 1). Measures how well predictions correlate with actual ratings.</li>
+            <li><strong>Coverage:</strong> Higher is better. Percentage of items the model can make predictions for.</li>
+        </ul>
+        <h5 class="mt-3">Model Differences:</h5>
+        <ul>
+            <li><strong>GNN:</strong> Captures complex user-item relationships through graph structure</li>
+            <li><strong>SVD:</strong> Matrix factorization approach, good for capturing latent factors</li>
+            <li><strong>SVD++:</strong> Enhanced SVD that incorporates implicit feedback</li>
+            <li><strong>NMF:</strong> Non-negative factorization, good for interpretability</li>
+        </ul>
+    </div>
+</div>
+{% endblock %}
+

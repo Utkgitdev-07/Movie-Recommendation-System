@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+
+{% block extra_css %}
+<style>
+    .recommendation-card {
+        transition: transform 0.2s;
+        margin-bottom: 15px;
+    }
+    .recommendation-card:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 6px 12px rgba(0,0,0,0.15);
+    }
+    .rating-badge {
+        font-size: 1.2em;
+        font-weight: bold;
+    }
+    .loading {
+        display: none;
+    }
+    .search-results {
+        max-height: 300px;
+        overflow-y: auto;
+        border: 1px solid #ddd;
+        border-radius: 5px;
+        background: white;
+        position: absolute;
+        width: 100%;
+        z-index: 1000;
+        display: none;
+    }
+    .search-result-item {
+        padding: 10px;
+        cursor: pointer;
+        border-bottom: 1px solid #eee;
+    }
+    .search-result-item:hover {
+        background-color: #f0f0f0;
+    }
+    .search-result-item:last-child {
+        border-bottom: none;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<h1 class="mb-4">
+    <i class="fas fa-star"></i> Movie Recommendations
+</h1>
+
+<div class="alert alert-success">
+    <i class="fas fa-check-circle"></i> Using <strong>{{ best_model }}</strong> model for recommendations
+</div>
+
+<div class="card mb-4">
+    <div class="card-header">
+        <i class="fas fa-search"></i> Search for a Movie
+    </div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-10 position-relative">
+                <label for="movieSearch" class="form-label">Enter Movie Name:</label>
+                <input type="text" class="form-control" id="movieSearch" placeholder="Type a movie name to get recommendations...">
+                <div id="searchResults" class="search-results"></div>
+            </div>
+            <div class="col-md-2 d-flex align-items-end">
+                <button class="btn btn-primary w-100" onclick="getRecommendations()">
+                    <i class="fas fa-search"></i> Get Recommendations
+                </button>
+            </div>
+        </div>
+        <div id="selectedMovie" class="mt-3" style="display: none;">
+            <div class="alert alert-info">
+                <strong>Selected:</strong> <span id="selectedMovieTitle"></span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="loading text-center mb-4">
+    <div class="spinner-border text-primary" role="status">
+        <span class="visually-hidden">Loading...</span>
+    </div>
+    <p>Loading recommendations...</p>
+</div>
+
+<div id="recommendationsSection" style="display: none;">
+    <div class="card">
+        <div class="card-header">
+            <i class="fas fa-thumbs-up"></i> Recommended Movies (Based on: <span id="basedOnMovie"></span>)
+        </div>
+        <div class="card-body">
+            <div id="recommendations" class="row"></div>
+        </div>
+    </div>
+</div>
+
+<div id="errorMessage" class="alert alert-danger" style="display: none;"></div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let selectedMovieId = null;
+let selectedMovieTitle = null;
+
+// Movie search with autocomplete
+document.getElementById('movieSearch').addEventListener('input', function(e) {
+    const query = e.target.value.trim();
+    const resultsDiv = document.getElementById('searchResults');
+    
+    if (query.length < 2) {
+        resultsDiv.style.display = 'none';
+        return;
+    }
+    
+    // Debounce search
+    clearTimeout(this.searchTimeout);
+    this.searchTimeout = setTimeout(() => {
+        fetch('/api/search_movie', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ query: query })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.movies && data.movies.length > 0) {
+                resultsDiv.innerHTML = '';
+                data.movies.forEach(movie => {
+                    const item = document.createElement('div');
+                    item.className = 'search-result-item';
+                    item.innerHTML = `
+                        <strong>${movie.title}</strong><br>
+                        <small class="text-muted">${movie.genres}</small>
+                    `;
+                    item.onclick = () => {
+                        selectMovie(movie.movieId, movie.title);
+                        resultsDiv.style.display = 'none';
+                    };
+                    resultsDiv.appendChild(item);
+                });
+                resultsDiv.style.display = 'block';
+            } else {
+                resultsDiv.style.display = 'none';
+            }
+        })
+        .catch(error => {
+            console.error('Search error:', error);
+            resultsDiv.style.display = 'none';
+        });
+    }, 300);
+});
+
+// Hide search results when clicking outside
+document.addEventListener('click', function(e) {
+    if (!e.target.closest('#movieSearch') && !e.target.closest('#searchResults')) {
+        document.getElementById('searchResults').style.display = 'none';
+    }
+});
+
+function selectMovie(movieId, title) {
+    selectedMovieId = movieId;
+    selectedMovieTitle = title;
+    document.getElementById('movieSearch').value = title;
+    document.getElementById('selectedMovieTitle').textContent = title;
+    document.getElementById('selectedMovie').style.display = 'block';
+}
+
+function getRecommendations() {
+    if (!selectedMovieId) {
+        alert('Please search and select a movie first');
+        return;
+    }
+    
+    // Show loading
+    document.querySelector('.loading').style.display = 'block';
+    document.getElementById('recommendationsSection').style.display = 'none';
+    document.getElementById('errorMessage').style.display = 'none';
+    
+    // Get recommendations with timeout
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000); // 30 second timeout
+    
+    fetch('/api/recommend', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            movie_id: selectedMovieId
+        }),
+        signal: controller.signal
+    })
+    .then(response => {
+        clearTimeout(timeoutId);
+        if (!response.ok) {
+            return response.json().then(data => {
+                throw new Error(data.error || 'Failed to get recommendations');
+            });
+        }
+        return response.json();
+    })
+    .then(data => {
+        document.querySelector('.loading').style.display = 'none';
+        
+        if (data.error) {
+            document.getElementById('errorMessage').textContent = data.error;
+            document.getElementById('errorMessage').style.display = 'block';
+        } else {
+            document.getElementById('basedOnMovie').textContent = data.based_on || selectedMovieTitle;
+            displayRecommendations(data.recommendations);
+            document.getElementById('recommendationsSection').style.display = 'block';
+        }
+    })
+    .catch(error => {
+        clearTimeout(timeoutId);
+        document.querySelector('.loading').style.display = 'none';
+        if (error.name === 'AbortError') {
+            document.getElementById('errorMessage').textContent = 'Request timed out. Please try again with a different movie.';
+        } else {
+            document.getElementById('errorMessage').textContent = 'Error fetching recommendations: ' + error.message;
+        }
+        document.getElementById('errorMessage').style.display = 'block';
+    });
+}
+
+function displayRecommendations(recommendations) {
+    const container = document.getElementById('recommendations');
+    container.innerHTML = '';
+    
+    if (recommendations.length === 0) {
+        container.innerHTML = '<p class="text-muted">No recommendations available.</p>';
+        return;
+    }
+    
+    recommendations.forEach((rec, index) => {
+        const stars = '★'.repeat(Math.round(rec.predicted_rating)) + '☆'.repeat(5 - Math.round(rec.predicted_rating));
+        const card = `
+            <div class="col-md-4 mb-3">
+                <div class="card recommendation-card">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <h5 class="card-title mb-0">#${index + 1}. ${rec.title}</h5>
+                            <span class="badge bg-primary rating-badge">${rec.predicted_rating.toFixed(2)}</span>
+                        </div>
+                        <p class="card-text">
+                            <small class="text-muted">
+                                <i class="fas fa-tags"></i> ${rec.genres}
+                            </small><br>
+                            <span class="text-warning">${stars}</span>
+                        </p>
+                    </div>
+                </div>
+            </div>
+        `;
+        container.innerHTML += card;
+    });
+}
+</script>
+{% endblock %}

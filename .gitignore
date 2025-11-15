@@ -1,4 +1,15 @@
 __pycache__/
 venv/
-data/
+data/TMDB_movie_dataset_v11.csv
 saved_models/
+*.pkl
+*.pt
+*.pth
+*.ptl
+*.pthl
+*.ptll
+*.pthll
+*.ptlll
+*.pthlll
+*.ptllll
+*.pthllll
